@@ -7,7 +7,7 @@ Token-tiered deep-research pipeline for Claude Code: the expensive model plans a
 A Claude Code plugin (`/kai-research`) for web research that keeps retrieval out of the expensive model's context. The main thread only plans, reviews gaps, and synthesizes — it never calls WebSearch/WebFetch. Everything else goes to capped subagent tiers, none able to spawn further agents (`disallowedTools: Agent`):
 
 - **`kai-research-worker`** — Haiku retrieval tier, `maxTurns 16`. One narrow question (what exists, what docs say, prior art); ≤4 WebSearch / ≤6 WebFetch; writes a findings file.
-- **`kai-research-analyst`** — Sonnet judgment tier (Opus per call for design-shaped sub-questions, ≤2/wave), `maxTurns 24`. Comparison/credibility/tradeoff questions; may read sibling findings; ≤5 WebSearch / ≤8 WebFetch.
+- **`kai-research-analyst`** — Sonnet judgment tier (Opus per call for design-shaped sub-questions, ≤2/wave), `maxTurns 40`. Comparison/credibility/tradeoff questions; may read sibling findings; ≤5 WebSearch / ≤8 WebFetch, or ≤10 / ≤16 on a question planned with `reach: wide`.
 - **`kai-research-sweeper`** — Sonnet sweep tier, `maxTurns 200`. Sweep mode only: the same question over a slice of ≤40 items from a known list; ≤4 searches / ≤5 fetches **per item**; appends caller-schema records to numbered chunk files as it goes.
 
 Worker and analyst follow one **findings-file contract**: frontmatter (`question`, `tier`, `model`, `status`, `date`, `sources`) plus fixed sections — TL;DR, Findings (claim, source, date, confidence H/M/L), Contradictions, Sources table, Dead ends; the analyst adds `## Assessment`. The sweeper writes the *caller's* record shape instead — it is domain-agnostic machinery. Replies back to the main thread are schema-capped JSON — raw pages never leave disk.
@@ -97,10 +97,11 @@ Not for single-fact lookups (answer those directly) and not a general orchestrat
 Research mode:
 
 - Wave size: ≤8 by convention, **hard cap 12** (script-enforced).
-- Run budget: `max_agents` default **16**.
+- Run budget: `max_agents` default **16**, held across waves: every wave after the first passes `agents_spent`, and the script throws on `agents_spent` + this wave > `max_agents`.
+- Wide reach: `reach: wide` on a question, analyst tier only, **≤6 per wave** — for questions that must travel from a pointer to a primary text.
 - Opus sub-questions: **≤2 per wave** — checked in the protocol and the script.
 - Worker: ≤4 WebSearch / ≤6 WebFetch, `maxTurns 16`; tools = WebSearch + WebFetch + Write.
-- Analyst: ≤5 WebSearch / ≤8 WebFetch, `maxTurns 24`; adds Read/Grep/Glob.
+- Analyst: ≤5 WebSearch / ≤8 WebFetch (≤10 / ≤16 with `reach: wide`), `maxTurns 40`; adds Read/Grep/Glob.
 - Return JSON: `tldr` ≤1000 chars, ≤5 contradictions, ≤5 absence claims, ≤3 hooks — schema-enforced. `absence` is **required**; an empty array is the clean answer.
 - Every planned question names the criterion it serves (`serves`, or the literal `orientation`) — script-enforced, so a wave with an unlabelled question does not run.
 - Verify wave: ≤4 claims, and **mandatory** for any absence claim the recommendation rests on.
@@ -121,7 +122,7 @@ Both:
 
 ## Status
 
-`0.4.2` (`plugin.json`). Early-stage, single author. Born from one very expensive postmortem, validated on real research runs since; agent prompts, workflow schema, and findings format may still change. Sweep mode arrived in 0.2.0 and its defaults are calibrated on one 430-item run, not yet on many. 0.3.0 adds the truthfulness layer — required `absence` field, `serves` on every question, mandatory verification of absence claims, criteria ledger, discard audit — from a 25-agent run whose four defects each produced output indistinguishable from a checked one.
+`0.5.0` (`plugin.json`). Early-stage, single author. Born from one very expensive postmortem, validated on real research runs since; agent prompts, workflow schema, and findings format may still change. Sweep mode arrived in 0.2.0 and its defaults are calibrated on one 430-item run, not yet on many. 0.3.0 adds the truthfulness layer — required `absence` field, `serves` on every question, mandatory verification of absence claims, criteria ledger, discard audit — from a 25-agent run whose four defects each produced output indistinguishable from a checked one.
 
 ## License
 

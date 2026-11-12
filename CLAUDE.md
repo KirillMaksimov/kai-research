@@ -7,10 +7,10 @@ Claude Code plugin: decision-oriented research pipeline that keeps the expensive
 | Property | Enforced by | Never by |
 |---|---|---|
 | Model tier per agent | agent frontmatter `model:` + per-call `model` in the workflow | prompt instructions to an orchestrator (verified no-op) |
-| Agent count | `fanout.workflow.js` / `sweep.workflow.js` (throw over budget) + approved plans | any model's runtime judgment |
+| Agent count | `fanout.workflow.js` / `sweep.workflow.js` (throw over budget) + approved plans; in research mode the run budget holds across waves through `agents_spent`, required from wave 2 on | any model's runtime judgment — or a lead keeping the count in its head |
 | Return size | workflow `schema` (tldr ≤1000 chars; sweep returns are counts + file paths, no prose) | politeness |
 | No nesting | `tools` allowlist without Agent + `disallowedTools: Agent` | — |
-| Search/fetch counts | agent prompt caps + `maxTurns` backstop | (no harness knob exists) |
+| Search/fetch counts | agent prompt caps + `maxTurns` backstop; the analyst's wider budget only on a question the script marks `Reach: wide` (analyst tier, ≤6 per wave) | (no harness knob exists) |
 | Crash loss bounded | sweep `flush_every` (≤10) + the §S4 coverage gate | an agent's promise to save its work |
 | Runaway circuit breaker | optional `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` in user settings env | — (it counts agents, not tokens) |
 | Criteria bound to data | `serves` required on every planned question (`fanout.workflow.js` throws) + the §6 criteria ledger, written before the recommendation | "rationale tied to criteria" as prose — it passes while the ranking runs on the brightest column |
@@ -32,7 +32,7 @@ kai-research/
 │   └── marketplace.json         # self-listing marketplace (name: kai-research)
 ├── agents/
 │   ├── kai-research-worker.md   # haiku retrieval tier: 1 question → findings file + tiny JSON
-│   ├── kai-research-analyst.md  # sonnet judgment tier (opus per-call ≤2/run); may read sibling findings
+│   ├── kai-research-analyst.md  # sonnet judgment tier (opus per-call ≤2/run); may read sibling findings; wide reach per question
 │   └── kai-research-sweeper.md  # sonnet sweep tier: same question over a slice of a list → caller-schema JSONL chunks
 ├── skills/kai-research/
 │   ├── SKILL.md                 # mode selector + research protocol: scope → wave plan → approve → fan out → gap review → synthesis
