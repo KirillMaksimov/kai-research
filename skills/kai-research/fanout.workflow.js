@@ -54,9 +54,16 @@ if (wideCount > MAX_WIDE_PER_WAVE) throw new Error(`wide-reach questions capped 
 const RET = {
   type: 'object',
   additionalProperties: false,
-  required: ['file', 'status', 'tldr', 'n_claims', 'contradictions', 'absence', 'notable'],
+  required: ['file', 'write', 'status', 'tldr', 'n_claims', 'contradictions', 'absence', 'notable'],
   properties: {
     file: { type: 'string' },
+    // Required since 0.6.0. A security hook may refuse a Write by its content and name
+    // no cause; the charters then defang the URLs, then cut the file, and this field says
+    // which happened, so the lead can count lost files instead of finding them missing.
+    write: {
+      enum: ['ok', 'defanged', 'reduced', 'failed'],
+      description: 'ok = the Write tool reported success for this path; defanged = written with hxxp(s):// links after a refusal; reduced = written without Findings after a second refusal; failed = nothing written',
+    },
     status: { enum: ['ok', 'partial', 'failed'] },
     tldr: { type: 'string', maxLength: 1000 },
     n_claims: { type: 'integer' },
@@ -78,6 +85,10 @@ const results = await pipeline(A.questions, (q, _orig, i) => {
     `Research question: ${q.question}`,
     q.done_means ? `Done means: ${q.done_means}` : '',
     `Write your findings file to exactly this path: ${file}`,
+    // Agent definitions load at session start, so a charter edited mid-session is not the
+    // one a collector gets; this line rides with every call. (Probe 2026-11-25: a collector
+    // on the pre-0.6.0 charter had its Write refused and still replied write "ok".)
+    'If that Write is refused, follow the refused-write steps of your charter (rewrite with hxxps:// links, then without Findings); reply write "ok" only if the Write tool reported success for this path.',
     `Access date for source stamps: ${A.today}`,
     q.tier === 'analyst' ? `Sibling findings directory (Read/Grep allowed): ${A.outdir}` : '',
     q.reach === 'wide' ? WIDE_LINE : '',
@@ -94,5 +105,11 @@ const results = await pipeline(A.questions, (q, _orig, i) => {
 
 const ok = results.filter(Boolean)
 const nAbsence = ok.reduce((s, r) => s + (r.absence?.length ?? 0), 0)
+// Printed on every wave, clean ones included: a tally that appears only when something
+// went wrong cannot be told apart from one that was never taken.
+const writes = { ok: 0, defanged: 0, reduced: 0, failed: 0 }
+for (const r of ok) writes[r.write] = (writes[r.write] ?? 0) + 1
+const fallbacks = ok.filter((r) => r.write !== 'ok').map((r) => ({ file: r.file, write: r.write }))
 log(`wave ${wave} done: ${ok.length}/${A.questions.length} returned, ${nAbsence} absence claim(s) — none of them a fact until verified`)
-return { wave, results: ok, agents_spent: spent + A.questions.length }
+log(`wave ${wave} files: ${writes.ok} ok / ${writes.defanged} defanged / ${writes.reduced} reduced / ${writes.failed} not written; ${A.questions.length - ok.length} agent(s) returned nothing — check every path on disk before reading (SKILL.md §4)`)
+return { wave, results: ok, agents_spent: spent + A.questions.length, writes, fallbacks }

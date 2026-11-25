@@ -97,11 +97,20 @@ args = {
 
 The script throws on any budget violation; it runs in the background — do other useful work or wait for the completion notification. `today` must be passed (workflow scripts cannot read the clock).
 
-**Fallback when the Workflow tool is unavailable** (other host/CLI): spawn the wave as ONE parallel batch of Agent calls — `subagent_type: kai-research:kai-research-worker|kai-research:kai-research-analyst` (plugin agents register namespaced), `model` from the plan, same per-question prompt shape as the script builds (question + done_means + exact file path + today). Count = the approved list, nothing more. Without the script there is no return schema and no `serves` check: state the return shape in the prompt yourself — `absence` array included — treat a reply missing it as a failed agent, and check the `serves` labels by eye before spawning.
+**Fallback when the Workflow tool is unavailable** (other host/CLI): spawn the wave as ONE parallel batch of Agent calls — `subagent_type: kai-research:kai-research-worker|kai-research:kai-research-analyst` (plugin agents register namespaced), `model` from the plan, same per-question prompt shape as the script builds (question + done_means + exact file path + today). Count = the approved list, nothing more. Without the script there is no return schema and no `serves` check: state the return shape in the prompt yourself — `absence` array and `write` field included — treat a reply missing either as a failed agent, and check the `serves` labels by eye before spawning.
 
 ## §4 Gap review → next wave or stop
 
 After each wave: read the returned summaries; read findings files — **all of them in full while the run has ≤12 files** (they are pre-distilled; this is cheap), summaries-then-selective beyond that.
+
+**First, the files themselves.** Glob the findings directory and set it against the returned `file` paths before reading anything. Every return carries `write` (the script prints the wave's tally); act on it, never on the path alone:
+
+- **`ok` but no file on disk** — the collector replied without writing. Its `tldr` is the only copy: count it as a failed agent and re-ask the question if a criterion leans on it.
+- **`defanged`** — a security hook refused the first Write, and the collector wrote it again with `hxxps://` links (the charters' refused-write rule). Restore the scheme when you cite. One of those URLs is what the hook flagged, and it names it only to the person at the screen, never to an agent: a link a URL-reputation check flags is not a citation, so if your own Write of the report is refused, the cause is among the links you restored — leave it out, and let its claim stand on another source or go to §4 unknowns. Defanging keeps a link dead; it is never a way past the hook. Every link you restore goes through your own Write, where the hook checks it again, and the flagged one is never restored by any route — in pieces, by a script filling a placeholder, read in from a file. That would carry the very URL the check refused into the report, which undermines the check instead of surviving it.
+- **`reduced`** — refused twice; the file holds TL;DR, Sources and Dead ends without its Findings lines. Re-ask the half that was lost if it is load-bearing.
+- **`failed`** — nothing on disk; as for a missing file.
+
+These counts go into the §7 run stats. (Run of 2026-11-24: four of fifty findings files were missing — two refused by a URL-reputation hook on one directory page's link, two never written by workers that spent their budget and replied with the path; the lead learned it from the replies' prose, and the Sources tables of all four were lost.)
 
 **Three checks before you decide anything.** Each of them has cost a run once, and each is cheap here and expensive later:
 
@@ -190,13 +199,14 @@ Findings files are git-ignored and die with the container — a report that cite
 ## §7 Wrap-up
 
 - Write the report to its §1 home; in the vault also wire `## Key notes` (same turn) and flag Current state/Log for /kai-week.
-- Print run stats: waves, agents per wave (by tier), findings files, est. cost — plus three lines that print **on every run, including clean ones**:
+- Print run stats: waves, agents per wave (by tier), findings files, est. cost — plus four lines that print **on every run, including clean ones**:
 
   ```
   criteria:      <n> declared / <n> measured / <n> unmeasured
   absence claims: none | <n> (verified-absent <k> / refuted <m> / unverified <p>)
   discard rules:  none | <rule> — dropped <n>, audited <n>, wrongly dropped <n>
+  findings files: <n> ok / <d> defanged / <r> reduced / <f> not written / <m> missing on disk
   ```
 
   They print unconditionally on purpose. A check that produces output only when it finds something is indistinguishable from a check that never ran, and all three of these were skipped silently in the run they come from.
-- Findings files are kept (audit trail + re-synthesis) but are disposable copies — the report must stand alone. Check before writing: no findings path (`.kai/.research/…`, `_output/research/…`) appears as a citation in the body; every `[n]` in the body has a line in `## Sources`; every ranking in the recommendation traces to a ledger column; no absence claim appears as a fact without its §5 outcome.
+- Findings files are kept (audit trail + re-synthesis) but are disposable copies — the report must stand alone. Check before writing: no findings path (`.kai/.research/…`, `_output/research/…`) appears as a citation in the body; no defanged `hxxp` link survives in it; every `[n]` in the body has a line in `## Sources`; every ranking in the recommendation traces to a ledger column; no absence claim appears as a fact without its §5 outcome.
