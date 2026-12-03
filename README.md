@@ -98,6 +98,7 @@ Research mode:
 
 - Wave size: ≤8 by convention, **hard cap 12** (script-enforced).
 - Run budget: `max_agents` default **16**, held across waves: every wave after the first passes `agents_spent`, and the script throws on `agents_spent` + this wave > `max_agents`.
+- Collectors put a `stage: draft` findings file on disk after their first two searches and rewrite it `stage: final` at the end, so a collector that hangs still leaves something for the lead to judge.
 - Wide reach: `reach: wide` on a question, analyst tier only, **≤6 per wave** — for questions that must travel from a pointer to a primary text.
 - Opus sub-questions: **≤2 per wave** — checked in the protocol and the script.
 - Worker: ≤4 WebSearch / ≤6 WebFetch, `maxTurns 16`; tools = WebSearch + WebFetch + Write.
@@ -112,17 +113,19 @@ Sweep mode:
 - Run budget: `max_agents` default **12**, hard cap **24** — over that, split into waves.
 - Models: `haiku | sonnet` only; Opus sweeps are refused by the script.
 - Flush: every **5** items by default, hard cap 10 — chunk files are numbered and never rewritten.
-- Return JSON: counts, chunk paths, ≤5 flagged items, ≤3 hooks. No prose.
+- Return JSON: counts, chunk paths, `unreached` (the keys of items with no record) and `stopped_by` — both required — ≤5 flagged items, ≤3 hooks. No prose. A record means the item was looked at: a sweeper whose searches run out writes none for the rest.
 
 Both:
 
-- No harness knob caps search/fetch counts directly; prompt budgets + `maxTurns` back them.
+- Per-agent search/fetch caps are prompt budgets backed by `maxTurns`; no harness knob sets them.
+- Above them sits Claude Code's own search pool, one per session and shared by the session and every agent in it: `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION`, 200 when unset. Both scripts take what is left of it as `search_pool` (required) and throw on a wave whose search ceiling is over it.
+- A wave is due 20 minutes after launch. The lead holds that time with a timer, since a workflow script has no clock and `agent()` takes no deadline.
 - Never delegate to `general-purpose` — its tools are `*`, so it inherits Agent and fans out again underneath you.
 - Recommended: set `CLAUDE_CODE_MAX_SUBAGENTS_PER_SESSION` in your user settings as a session-wide circuit breaker. It counts agents, not tokens — treat it as a backstop, not a budget.
 
 ## Status
 
-`0.6.0` (`plugin.json`). Early-stage, single author. Born from one very expensive postmortem, validated on real research runs since; agent prompts, workflow schema, and findings format may still change. Sweep mode arrived in 0.2.0 and its defaults are calibrated on one 430-item run, not yet on many. 0.3.0 adds the truthfulness layer — required `absence` field, `serves` on every question, mandatory verification of absence claims, criteria ledger, discard audit — from a 25-agent run whose four defects each produced output indistinguishable from a checked one. 0.6.0 makes a refused Write survivable: a security hook that blocks a findings file by its content (seen: a URL-reputation check on one cited link) no longer costs the file — collectors defang the links, then cut the file, and a required `write` field lets the lead count what was lost.
+`0.7.0` (`plugin.json`). Early-stage, single author. Born from one very expensive postmortem, validated on real research runs since; agent prompts, workflow schema, and findings format may still change. Sweep mode arrived in 0.2.0 and its defaults are calibrated on one 430-item run, not yet on many. 0.3.0 adds the truthfulness layer — required `absence` field, `serves` on every question, mandatory verification of absence claims, criteria ledger, discard audit — from a 25-agent run whose four defects each produced output indistinguishable from a checked one. 0.6.0 makes a refused Write survivable: a security hook that blocks a findings file by its content (seen: a URL-reputation check on one cited link) no longer costs the file — collectors defang the links, then cut the file, and a required `write` field lets the lead count what was lost. 0.7.0 makes an agent stopped by a limit visible to its lead. A wave has a due time the lead holds, collectors put a draft on disk early, and a collector past due is decided — rerun, rerun amended, or enough collected — never covered by a stub. Both scripts take the session's remaining web-search pool and refuse a wave over it, and a sweeper whose searches run out leaves the item without a record and names it in `unreached` instead of writing a placeholder that reads as researched.
 
 ## License
 

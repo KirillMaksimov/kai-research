@@ -48,8 +48,66 @@ pre-authorized envelope), and print the plan either way:
 
 - item count, `items_per_agent`, resulting agent count / run budget
 - model tier and why
-- total search ceiling (`items × searches_per_item`)
+- total search ceiling (`items × searches_per_item`) **against the session's search pool** — below
 - what the caller does with the records afterwards
+
+### The session's search pool
+
+Claude Code gives a session a fixed number of web searches, and the session shares it
+with every agent it starts: the limit is `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION`,
+200 when unset; an interactive session gets about a hundred back an hour; nothing reads
+what is left. Spent, WebSearch answers with a text that begins «Web search was not
+performed» instead of results. The run of 2026-11-30 planned 7 sweepers × 16 items × 4
+searches = 448 against 200, and the second half of its list came back as records with
+zero searches behind them.
+
+So the plan counts before every wave:
+
+- **needed** = items × `searches_per_item`. It is the ceiling — the caps are per item —
+  so it already carries its margin.
+- **pool** = the limit (`echo $CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION`; empty means
+  200) minus what this session has spent: your own WebSearch calls, plus every earlier
+  agent at its cap (research worker 4, analyst 5, `reach: wide` 10; a sweeper
+  `searches_per_item` × its items).
+
+Pass the pool as `search_pool`: the script refuses a wave whose ceiling is over it.
+
+**Needed over pool → a question to the owner before the wave**, with both numbers and
+these options, in this order — the first two leave his settings alone:
+
+1. **Child runs.** Cut the list into chunks of at most 90 % of a fresh pool ÷
+   `searches_per_item` items (45 items at 4 searches against the default 200), and run
+   each chunk as its own headless session by the recipe below. A `claude -p` run counts
+   its searches per run, starts with the full limit and gets no refill; each child is
+   a fresh pool. Records land in the same outdir, and one coverage gate (§S4) runs over
+   all of them.
+2. **Waves sized to the pool**, about an hour apart for the refill — slow, nothing to
+   set up.
+3. **A raised limit**: he sets `CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION` in the `env`
+   of his settings. Measured 2026-12-03 in `claude -p`: a raise written to the settings
+   file mid-turn applied to the very next search, with no restart. That the desktop app
+   picks it up the same way follows from the same settings reload; it was not measured.
+
+**The child-run recipe** (run end to end on 2026-12-03 over a two-item list). Write the
+prompt to a file — PowerShell 5.1 breaks double quotes inside a command-line argument,
+so the prompt goes in on stdin — then, from the outdir, as a Bash call with
+`run_in_background`:
+
+```
+cd <outdir> && claude -p --model sonnet --output-format json \
+  --add-dir "<this skill's base directory>" \
+  --allowedTools "Workflow WebSearch WebFetch Write Read" < <outdir>/child-<k>.txt
+```
+
+The prompt: «Run one kai-research sweep wave and nothing else. Invoke the Workflow tool
+with scriptPath set to `<this skill's base directory>/sweep.workflow.js` and args set
+to exactly this JSON object (pass it as an object, not as a string): `<the §S3 args:
+this chunk's items, wave k, search_pool = the child's fresh pool>`. Wait until the
+workflow has completed. Then print the JSON the workflow returned, verbatim, and stop.
+Do not search the web yourself and do not read or write any other file.» `--add-dir`
+is not optional: a child refuses a `scriptPath` outside the folders it may read. The
+child waits for its workflow and prints the return; the lead reads it, and one child at
+a time keeps the agent count where the plan put it.
 
 Defaults, calibrated on a real 430-item sweep:
 
@@ -79,6 +137,7 @@ args = {
   "record_contract": "<the caller's record shape and rules, verbatim>",
   "items_per_agent": 25, "max_agents": 12, "model": "sonnet",
   "flush_every": 5, "searches_per_item": 3, "fetches_per_item": 4,
+  "search_pool": <searches this session can still make, counted as in §S2>,
   "forbidden_domains": ["example.com"],
   "reference_file": "<optional absolute path the sweeper should Read first>",
   "extra_rules": "<optional caller rules, verbatim>"
@@ -106,6 +165,14 @@ have a record on disk:
 - items with a record → done, never bought again (including honest empties — that is
   what `nothing_found` is for)
 - items without one → the next wave's list, and only that
+
+A record says the item was looked at. A sweeper writes none for an item it never
+searched — its searches ran out, its turns ran out — and names it in `unreached`
+instead, so those items fall to the next wave on their own; the script prints the
+wave's `unreached` count and how many slices stopped on the search limit, clean waves
+included. Read `unreached` against the disk, never instead of it: the disk decides. A
+wave with `search_limit_hit` spent the session's pool — launch no next wave in this
+session; that is the §S2 question again, now with the uncovered count.
 
 Agents die. Sessions hit limits. In the run this mode was built from, four of five
 slices lost everything because they held their records until the end; the fifth wrote
