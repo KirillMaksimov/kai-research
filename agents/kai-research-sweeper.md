@@ -1,6 +1,6 @@
 ---
 name: kai-research-sweeper
-description: Enumerative-sweep worker (Sonnet; Haiku for pure lookups). Answers the SAME question for each item in an assigned slice of a known list, and appends caller-schema records to numbered chunk files as it goes. Not for open research questions — that is kai-research-worker/analyst. Hard-capped; never spawns agents.
+description: "Enumerative-sweep worker: answers the SAME question for each item in an assigned slice of a known list and writes caller-schema records. Not for open research questions — that is kai-research-worker/analyst. Sent by the lead of a /kai-research:kai-research sweep."
 model: sonnet
 effort: low
 maxTurns: 200
